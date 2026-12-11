@@ -1,8 +1,8 @@
 # V70 Cast
 
-Mirrors an Android phone's screen to the dash of a Ninebot scooter. No root needed. Android 10 or newer.
+Mirrors an Android phone's screen to the dash of a 9bot scooter. No root needed. Android 10 or newer.
 
-**Status:** the protocol is tested on a computer against a simulated dash. It has not been tried on a real scooter yet.
+**Status:** the protocol is tested on a computer against a simulated dash as well as on a real V70. The 5- and 7-inch modes have not been tried on a real scooter yet.
 
 | Choose | For example | Picture sent |
 | --- | --- | --- |
