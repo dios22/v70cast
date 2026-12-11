@@ -36,7 +36,7 @@ public class CastService extends Service {
             if (data == null) core.start(new ScreenSource.TestPattern(), this::end);
             else {
                 MediaProjection p = getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK, data);
-                source = new ScreenSource(core);
+                source = new ScreenSource(core, core.screen());
                 source.start(p, () -> core.stop("Android ended the screen capture"));
                 showOverlay(core);
                 core.start(source, this::end);
@@ -53,7 +53,7 @@ public class CastService extends Service {
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("cast", "Casting", NotificationManager.IMPORTANCE_LOW));
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, CastService.class).setAction(STOP), PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this, "cast").setSmallIcon(R.drawable.icon).setContentTitle("Casting to your V70")
+        return new Notification.Builder(this, "cast").setSmallIcon(R.drawable.icon).setContentTitle("Casting to your dash")
                 .setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null, "Stop", stop).build()).build();
     }
 

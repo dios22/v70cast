@@ -10,6 +10,7 @@ import android.net.NetworkCapabilities;
 import android.os.Handler;
 import android.os.Looper;
 import dev.v70cast.proto.DashLink;
+import dev.v70cast.proto.Screen;
 import java.net.DatagramSocket;
 import java.net.Inet4Address;
 import java.net.InetAddress;
@@ -21,7 +22,6 @@ import java.util.Locale;
 
 /** App-wide state: wake the dash, find a route to it, stream, and retry. Main thread only unless noted. */
 final class Core {
-    static final String DASH_IP = "192.168.169.1", DASH_NET = "192.168.169.";
     record Route(InetAddress local, InetAddress remote, Network network) { }
 
     private static Core instance;
@@ -37,7 +37,8 @@ final class Core {
     Runnable observer;
     String status = "Ready";
     boolean casting;
-    private DashLink.Frames frames;
+    private Encoders.Picture picture;
+    private Screen screen = Screen.INCH_4_3;
     private DashLink link;
     private Runnable onStopped;
 
@@ -61,12 +62,16 @@ final class Core {
     String logText() { return String.join("\n", lines); }
     void changed() { if (observer != null) observer.run(); }
 
-    void start(DashLink.Frames source, Runnable stopped) {
+    /** The chosen dash size. It cannot change while casting. */
+    Screen screen() { return casting ? screen : Screen.named(prefs.getString("screen", null)); }
+
+    void start(Encoders.Picture source, Runnable stopped) {
         stop("Restarting");
-        frames = source;
+        picture = source;
+        screen = screen();
         onStopped = stopped;
         casting = true;
-        log("Casting started on " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android " + android.os.Build.VERSION.RELEASE);
+        log("Casting started on " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL + ", Android " + android.os.Build.VERSION.RELEASE + ", dash " + screen.title);
         if (ble.paired()) { status("Waking the dash over Bluetooth…"); ble.wake(); }
         else findRoute();
     }
@@ -83,7 +88,7 @@ final class Core {
         log(reason);
         Runnable r = onStopped;
         onStopped = null;
-        frames = null;
+        picture = null;
         if (r != null) r.run();
     }
 
@@ -116,8 +121,10 @@ final class Core {
                 if (lp == null || caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue;
                 for (LinkAddress a : lp.getLinkAddresses()) {
                     InetAddress ip = a.getAddress();
-                    if (ip instanceof Inet4Address && ip.getHostAddress().startsWith(DASH_NET))
-                        return new Route(ip, InetAddress.getByName(DASH_IP), n);
+                    String net = screen.ip.substring(0, screen.ip.lastIndexOf('.') + 1);
+                    // 5 and 7-inch dashes use the same addresses as many home routers, so skip Wi-Fi that has internet.
+                    if (ip instanceof Inet4Address && ip.getHostAddress().startsWith(net) && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                        return new Route(ip, InetAddress.getByName(screen.ip), n);
                 }
             }
         } catch (Exception e) { log("Wi-Fi check failed: " + e); }
@@ -137,7 +144,8 @@ final class Core {
                 return s;
             } catch (java.io.IOException e) { s.close(); throw e; }
         };
-        DashLink session = new DashLink(sockets, frames, prefs.getInt("fps", 10), new DashLink.Listener() {
+        Encoders.Picture source = picture;
+        DashLink session = new DashLink(sockets, Encoders.create(screen, source, this), screen, screen.jpeg() ? prefs.getInt("fps", 10) : screen.fps, new DashLink.Listener() {
             public void log(String m) { Core.this.log(m); }
             public void status(String m) { main.post(() -> { if (casting) { status = m; changed(); } }); }
         });

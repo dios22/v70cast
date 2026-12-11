@@ -16,30 +16,29 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.util.DisplayMetrics;
 import android.view.Display;
-import dev.v70cast.proto.DashLink;
-import java.io.ByteArrayOutputStream;
+import dev.v70cast.proto.Screen;
 
-/** Captures the phone screen and encodes it as 480×272 JPEG on demand. */
-final class ScreenSource implements DashLink.Frames, AutoCloseable {
-    static final int W = 480, H = 272;
+/** Captures the phone screen and fits it to the dash. */
+final class ScreenSource implements Encoders.Picture, AutoCloseable {
+    private final int W, H, oversample;
     private final Core core;
     private final HandlerThread thread = new HandlerThread("capture");
     private final Handler handler;
     private final DisplayManager displays;
     private final boolean fill;
-    private final Bitmap out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
-    private final Canvas canvas = new Canvas(out);
     private final Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    private final ByteArrayOutputStream jpeg = new ByteArrayOutputStream(64 * 1024);
     private MediaProjection projection;
     private VirtualDisplay display;
     private ImageReader reader;
     private Image latest;
     private Bitmap raw;
-    private int width, height, contentW, contentH;
+    private int width, height, contentW, contentH, rawW, rawH;
     private boolean closed;
 
-    ScreenSource(Core core) {
+    ScreenSource(Core core, Screen screen) {
+        W = screen.width;
+        H = screen.height;
+        oversample = screen.jpeg() ? 2 : 1; // the small dash looks sharper scaled down from double size
         this.core = core;
         fill = core.prefs.getBoolean("fill", false);
         displays = core.context.getSystemService(DisplayManager.class);
@@ -68,7 +67,7 @@ final class ScreenSource implements DashLink.Frames, AutoCloseable {
         if (closed) return;
         DisplayMetrics m = new DisplayMetrics();
         displays.getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(m);
-        int cw = contentW > 0 ? contentW : m.widthPixels, ch = contentH > 0 ? contentH : m.heightPixels, w = W * 2, h = H * 2;
+        int cw = contentW > 0 ? contentW : m.widthPixels, ch = contentH > 0 ? contentH : m.heightPixels, w = W * oversample, h = H * oversample;
         if (fill) {
             if (cw * H >= ch * W) w = (h * cw / ch) & ~1; else h = (w * ch / cw) & ~1;
         }
@@ -97,12 +96,24 @@ final class ScreenSource implements DashLink.Frames, AutoCloseable {
     }
 
     /** Streaming thread. */
-    @Override public synchronized byte[] next() {
-        if (closed || latest == null) return null;
+    @Override public synchronized boolean draw(Bitmap target, boolean force) {
+        if (closed) return false;
+        if (latest != null) copyLatest();
+        else if (!force || raw == null) return false;
+        int w = rawW, h = rawH, cropW = w, cropH = h;
+        if (w * H >= h * W) cropW = h * W / H; else cropH = w * H / W;
+        int x = (w - cropW) / 2, y = (h - cropH) / 2;
+        new Canvas(target).drawBitmap(raw, new Rect(x, y, x + cropW, y + cropH), new Rect(0, 0, W, H), paint);
+        return true;
+    }
+
+    private void copyLatest() {
         Image.Plane plane = latest.getPlanes()[0];
-        int w = latest.getWidth(), h = latest.getHeight(), stride = plane.getRowStride() / plane.getPixelStride();
-        if (raw == null || raw.getWidth() != stride || raw.getHeight() != h) {
-            raw = Bitmap.createBitmap(stride, h, Bitmap.Config.ARGB_8888);
+        int stride = plane.getRowStride() / plane.getPixelStride();
+        rawW = latest.getWidth();
+        rawH = latest.getHeight();
+        if (raw == null || raw.getWidth() != stride || raw.getHeight() != rawH) {
+            raw = Bitmap.createBitmap(stride, rawH, Bitmap.Config.ARGB_8888);
             raw.setHasAlpha(false);
         }
         try {
@@ -115,18 +126,6 @@ final class ScreenSource implements DashLink.Frames, AutoCloseable {
             }
             raw.copyPixelsFromBuffer(pixels);
         } finally { latest.close(); latest = null; }
-        int cropW = w, cropH = h;
-        if (w * H >= h * W) cropW = h * W / H; else cropH = w * H / W;
-        int x = (w - cropW) / 2, y = (h - cropH) / 2;
-        canvas.drawColor(Color.BLACK);
-        canvas.drawBitmap(raw, new Rect(x, y, x + cropW, y + cropH), new Rect(0, 0, W, H), paint);
-        return encode(out, jpeg);
-    }
-
-    static byte[] encode(Bitmap b, ByteArrayOutputStream buffer) {
-        buffer.reset();
-        b.compress(Bitmap.CompressFormat.JPEG, 80, buffer);
-        return buffer.toByteArray();
     }
 
     @Override public void close() {
@@ -143,28 +142,27 @@ final class ScreenSource implements DashLink.Frames, AutoCloseable {
     }
 
     /** A moving pattern, to test the dash without capturing the screen. */
-    static final class TestPattern implements DashLink.Frames {
-        private final Bitmap b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888);
-        private final ByteArrayOutputStream buffer = new ByteArrayOutputStream(32 * 1024);
+    static final class TestPattern implements Encoders.Picture {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int n;
-        @Override public byte[] next() {
-            Canvas c = new Canvas(b);
+        @Override public boolean draw(Bitmap target, boolean force) {
+            int w = target.getWidth(), h = target.getHeight();
+            Canvas c = new Canvas(target);
             int[] bars = {Color.WHITE, Color.YELLOW, Color.CYAN, Color.GREEN, Color.MAGENTA, Color.RED, Color.BLUE, Color.BLACK};
-            for (int i = 0; i < 8; i++) { p.setColor(bars[i]); c.drawRect(i * 60, 0, i * 60 + 60, H, p); }
+            for (int i = 0; i < 8; i++) { p.setColor(bars[i]); c.drawRect(w * i / 8f, 0, w * (i + 1) / 8f, h, p); }
             p.setColor(Color.BLACK);
-            c.drawRect(90, 100, 390, 172, p);
+            c.drawRect(w * .15f, h * .35f, w * .85f, h * .65f, p);
             p.setColor(Color.WHITE);
-            p.setTextSize(36);
+            p.setTextSize(h / 9f);
             p.setTextAlign(Paint.Align.CENTER);
-            c.drawText("V70 Cast  " + n, W / 2f, 148, p);
+            c.drawText(w + "×" + h + "   " + n, w / 2f, h * .54f, p);
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(3);
+            p.setStrokeWidth(4);
             p.setColor(Color.RED);
-            c.drawRect(2, 2, W - 2, H - 2, p); // shows whether the dash crops the edges
+            c.drawRect(2, 2, w - 2, h - 2, p); // shows whether the dash crops the edges
             p.setStyle(Paint.Style.FILL);
-            c.drawCircle((n++ * 8) % W, 230, 14, p);
-            return encode(b, buffer);
+            c.drawCircle((n++ * 8) % w, h * .85f, h / 20f, p);
+            return true;
         }
     }
 }

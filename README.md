@@ -1,8 +1,16 @@
 # V70 Cast
 
-Mirrors an Android phone's screen to the 4.3-inch dash of a Ninebot V70. No root needed. Android 10 or newer.
+Mirrors an Android phone's screen to the dash of a Ninebot scooter. No root needed. Android 10 or newer.
 
-**Status:** the protocol is tested on a computer against a simulated dash. It has not been tried on a real V70 yet.
+**Status:** the protocol is tested on a computer against a simulated dash. It has not been tried on a real scooter yet.
+
+| Choose | For example | Picture sent |
+| --- | --- | --- |
+| 4.3 inch | V70 | 480×272 JPEG, 10 fps |
+| 5 inch | M5 | 848×480 H.264, 30 fps |
+| 7 inch | E300P | 1024×600 H.264 over KCP, 25 fps |
+
+The formats come from CarWithin, which reports them working on real 4.3, 5 and 7-inch Ninebot dashes. Nobody has confirmed the M5 or E300P specifically.
 
 ## Install
 
@@ -10,7 +18,7 @@ Connect the phone by USB with USB debugging on, then run `adb install -r v70cast
 
 ## First test (parked)
 
-1. Turn on Wi-Fi and Bluetooth. Don't have the Ninebot app casting.
+1. Choose your **dash screen size**, then turn on Wi-Fi and Bluetooth. Don't have the Ninebot app casting.
 2. Put the dash in navigation casting mode, either way:
    - **Pair once:** Find my scooter → Pair → press P when told. This writes a new Bluetooth key to the scooter, so the Ninebot app may need pairing again. Keep a physical key or NFC card with you.
    - **Without pairing:** start *Send test pattern* first, then start navigation casting in the Ninebot app.
@@ -31,4 +39,4 @@ If it doesn't work, use **Share log**.
 
 ## Licence
 
-AGPL-3.0 (see LICENSE). The Ninebot protocol code derives from [CarWithin](https://github.com/xmz28/CarWithin).
+AGPL-3.0 (see LICENSE). The Ninebot protocol code derives from [CarWithin](https://github.com/xmz28/CarWithin). KCP is MIT (see licenses/).

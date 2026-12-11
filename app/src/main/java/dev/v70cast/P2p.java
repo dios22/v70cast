@@ -51,6 +51,13 @@ final class P2p {
         return name != null && name.matches("(?i)DIRECT-9c4h[A-Z0-9]{4,16}|(DIRECT-)?c7[A-Z0-9]+|DIRECT-082g[A-Z0-9]{8}|.*ninebot.*");
     }
 
+    /** 7-inch dashes use a name many other devices could have, so those are suggested but never joined unasked. */
+    boolean maybeDash(String name) {
+        return looksNinebot(name) || core.screen().kcp() && name != null && name.matches("DIRECT-[A-Za-z0-9]{8}");
+    }
+
+    private String savedKey() { return "dash_" + core.screen().name(); }
+
     private boolean ready() {
         String p = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION;
         if (channel == null) { core.status("This phone has no Wi-Fi Direct"); return false; }
@@ -95,13 +102,13 @@ final class P2p {
         if (channel == null || !ready()) return;
         manager.requestPeers(channel, list -> {
             peers = new ArrayList<>(list.getDeviceList());
-            peers.sort((a, b) -> Boolean.compare(!looksNinebot(a.deviceName), !looksNinebot(b.deviceName)));
+            peers.sort((a, b) -> Boolean.compare(!maybeDash(a.deviceName), !maybeDash(b.deviceName)));
             StringBuilder names = new StringBuilder();
             for (WifiP2pDevice d : peers) names.append(d.deviceName).append("  ");
             if (!names.toString().equals(seen)) { seen = names.toString(); core.log("Wi-Fi Direct devices: " + (seen.isEmpty() ? "none" : seen)); }
             core.changed();
             if (!core.casting || !finding || connecting || joined) return;
-            String saved = core.prefs.getString("dash", "");
+            String saved = core.prefs.getString(savedKey(), "");
             WifiP2pDevice pick = null;
             int candidates = 0;
             for (WifiP2pDevice d : peers) {
@@ -116,7 +123,7 @@ final class P2p {
     void connect(WifiP2pDevice d) {
         if (!ready() || connecting) return;
         connecting = true;
-        core.prefs.edit().putString("dash", d.deviceName).apply();
+        core.prefs.edit().putString(savedKey(), d.deviceName).apply();
         core.status("Connecting to " + d.deviceName + "…");
         core.log("Connecting to " + d.deviceName);
         WifiP2pConfig c = new WifiP2pConfig();
@@ -157,8 +164,8 @@ final class P2p {
                 if (group == null || info.groupOwnerAddress == null) { if (finding || connecting) core.main.postDelayed(this::checkGroup, 700); return; }
                 String owner = group.getOwner() == null ? "" : String.valueOf(group.getOwner().deviceName);
                 String remote = info.groupOwnerAddress.getHostAddress();
-                boolean ours = remote.startsWith(Core.DASH_NET) || looksNinebot(owner) || looksNinebot(group.getNetworkName())
-                        || (connecting && owner.equals(core.prefs.getString("dash", "")));
+                boolean ours = remote.equals(core.screen().ip) || looksNinebot(owner) || looksNinebot(group.getNetworkName())
+                        || (connecting && owner.equals(core.prefs.getString(savedKey(), "")));
                 if (!ours) { core.log("Ignoring a Wi-Fi Direct link to " + owner + " (" + remote + ")"); return; }
                 if (info.isGroupOwner) { failed("The phone became the Wi-Fi host instead of the dash. Try again."); manager.removeGroup(channel, null); return; }
                 Inet4Address local = null;

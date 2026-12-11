@@ -16,13 +16,18 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import dev.v70cast.proto.Screen;
 import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
     private Core core;
+    private RadioGroup sizes;
+    private CheckBox fast;
     private TextView status, bleStatus, log;
     private Button cast, test, scan, forget;
     private LinearLayout peers, scooters;
@@ -41,6 +46,22 @@ public class MainActivity extends Activity {
         setContentView(scroll);
 
         status = text(page, "", 22, true);
+
+        heading(page, "Dash screen size");
+        sizes = new RadioGroup(this);
+        for (Screen s : Screen.values()) {
+            RadioButton r = new RadioButton(this);
+            r.setId(s.ordinal() + 1);
+            r.setText(s.title);
+            sizes.addView(r);
+        }
+        sizes.check(core.screen().ordinal() + 1);
+        sizes.setOnCheckedChangeListener((g, id) -> {
+            core.prefs.edit().putString("screen", Screen.values()[id - 1].name()).apply();
+            shown = ""; // which Wi-Fi names look like a dash depends on the size
+            refresh();
+        });
+        page.addView(sizes);
         cast = button(page, "Cast my screen", v -> { if (core.casting) core.stop("Stopped"); else begin(true); });
         test = button(page, "Send test pattern", v -> begin(false));
 
@@ -60,8 +81,8 @@ public class MainActivity extends Activity {
         option(page, "Turn the phone screen sideways", "landscape", true);
         option(page, "Fill the dash (crops the edges)", "fill", false);
         option(page, "Dim the phone while casting", "dim", false);
-        CheckBox fast = new CheckBox(this);
-        fast.setText("15 fps instead of 10 (untested on the dash)");
+        fast = new CheckBox(this);
+        fast.setText("15 fps instead of 10 (4.3 inch only, untested on the dash)");
         fast.setChecked(core.prefs.getInt("fps", 10) > 10);
         fast.setOnCheckedChangeListener((v, on) -> core.prefs.edit().putInt("fps", on ? 15 : 10).apply());
         page.addView(fast);
@@ -81,6 +102,8 @@ public class MainActivity extends Activity {
     private void refresh() {
         status.setText(core.status);
         cast.setText(core.casting ? "Stop casting" : "Cast my screen");
+        for (int i = 0; i < sizes.getChildCount(); i++) sizes.getChildAt(i).setEnabled(!core.casting);
+        fast.setEnabled(core.screen().jpeg());
         test.setVisibility(core.casting ? View.GONE : View.VISIBLE);
         DashBle ble = core.ble;
         bleStatus.setText(ble.pressP ? "PRESS P ON THE SCOOTER NOW" : !ble.status.isEmpty() ? ble.status : ble.paired() ? "Paired with " + ble.pairedName() : "Not paired");
@@ -97,7 +120,7 @@ public class MainActivity extends Activity {
         shown = now.toString();
         peers.removeAllViews();
         for (WifiP2pDevice d : core.p2p.peers)
-            button(peers, d.deviceName + (P2p.looksNinebot(d.deviceName) ? "  (looks like a Ninebot dash)" : ""), v -> core.p2p.connect(d));
+            button(peers, d.deviceName + (core.p2p.maybeDash(d.deviceName) ? "  (may be your dash)" : ""), v -> core.p2p.connect(d));
         scooters.removeAllViews();
         for (DashBle.Vehicle v : ble.found.values()) if (v.address() != null) button(scooters, "Pair with " + v.name(), x -> confirmPair(v));
     }
