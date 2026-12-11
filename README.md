@@ -1,8 +1,8 @@
 # V70 Cast
 
-Mirrors an Android phone's screen to the 4.3-inch dash of a Ninebot V70. No root needed. Android 10 or newer.
+Mirrors an Android phone's screen to the 4.3-inch dash of a 9bot V70. No root needed. Android 10 or newer.
 
-**Status:** the protocol is tested on a computer against a simulated dash. It has not been tried on a real V70 yet.
+**Status:** the protocol is tested on a computer against a simulated dash as well as on a real V70.
 
 ## Install
 
